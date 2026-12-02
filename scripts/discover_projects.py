@@ -127,6 +127,10 @@ FIRMWARE_SUFFIXES = {".c", ".h", ".cpp", ".hpp"}
 def map_files_to_projects(files: list[str], all_projects: list[str]) -> list[str]:
     if not files:
         return []
+    # GitHub evaluates at most 300 files for the firmware workflow's path
+    # filter. Beyond that window, retain device coverage for every project.
+    if len(set(files)) > 300:
+        return list(all_projects)
 
     # Shared / unclear deps → all projects
     for f in files:
@@ -138,6 +142,7 @@ def map_files_to_projects(files: list[str], all_projects: list[str]) -> list[str
                 return list(all_projects)
 
     selected: set[str] = set()
+    device_dirs = {Path(project).parent for project in all_projects} - {Path(".")}
     for f in files:
         norm = f.replace("\\", "/")
         matched_any = False
@@ -166,7 +171,11 @@ def map_files_to_projects(files: list[str], all_projects: list[str]) -> list[str
             and (path.suffix in FIRMWARE_SUFFIXES or path.name == "CMakeLists.txt")
         ):
             continue
-        if path.suffix == ".md" and "/fab/" not in norm and not norm.startswith("tools/"):
+        if path.suffix == ".md" and "/fab/" not in norm and (
+            norm == "README.md"
+            or norm.startswith(("docs/", "networking/", "storage/backend/"))
+            or (path.name == "README.md" and path.parent in device_dirs)
+        ):
             continue
         if norm.startswith(("networking/", "storage/backend/")) and path.suffix in {".py", ".json"}:
             continue

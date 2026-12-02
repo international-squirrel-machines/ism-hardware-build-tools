@@ -32,9 +32,15 @@ class ProjectSelectionTests(unittest.TestCase):
 
     def test_shared_or_unknown_paths_select_every_project(self):
         for path in ("common/symbols.lib", "tools/cad_verify.py", ".github/workflows/example.yml",
-                     "scripts/new-generator.py", "unmapped/model.step"):
+                     "scripts/new-generator.py", "unmapped/model.step", "unmapped/README.md"):
             with self.subTest(path=path):
                 self.assertEqual(map_files_to_projects(["README.md", path], PROJECTS), PROJECTS)
+
+    def test_wide_diff_keeps_cad_when_pico_filter_might_miss_firmware(self):
+        files = [f"docs/page-{index}.md" for index in range(300)]
+        self.assertEqual(map_files_to_projects(files, PROJECTS), [])
+        files.append("mouse/firmware/src/main.c")
+        self.assertEqual(map_files_to_projects(files, PROJECTS), PROJECTS)
 
     def test_git_diff_preserves_names_and_both_sides_of_moves(self):
         response = subprocess.CompletedProcess([], 0, b"mouse/kicad/old name.kicad_pcb\0printer/kicad/new name.kicad_pcb\0")
