@@ -33,7 +33,7 @@ SKIP_DIR_NAMES = {
 SHARED_TRIGGERS = (
     "common/",
     ".github/workflows/",
-    "common/kicad/",
+    "tools/cad_verify.py",
 )
 
 # Device generators under scripts/ map to a device prefix — do NOT expand to all projects.
@@ -110,23 +110,18 @@ def find_projects(root: Path | None = None) -> list[str]:
 
 def changed_files_from_git(base: str, head: str) -> list[str]:
     proc = subprocess.run(
-        ["git", "diff", "--name-only", f"{base}...{head}"],
+        ["git", "diff", "--no-renames", "--name-only", "-z", f"{base}...{head}", "--"],
         cwd=REPO_ROOT,
-        check=False,
+        check=True,
         capture_output=True,
-        text=True,
     )
-    if proc.returncode != 0:
-        # fallback: show files in head
-        proc = subprocess.run(
-            ["git", "diff", "--name-only", base, head],
-            cwd=REPO_ROOT,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-    files = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
-    return files
+    return [os.fsdecode(path) for path in proc.stdout.split(b"\0") if path]
+
+
+# These paths have their own firmware build jobs on main. Keep unregistered
+# firmware in the normal device selection until its build coverage lands.
+PICO_FIRMWARE = ("mouse/firmware/", "storage/thumbdrives/firmware/")
+FIRMWARE_SUFFIXES = {".c", ".h", ".cpp", ".hpp"}
 
 
 def map_files_to_projects(files: list[str], all_projects: list[str]) -> list[str]:
@@ -153,13 +148,27 @@ def map_files_to_projects(files: list[str], all_projects: list[str]) -> list[str
 
         # Device-specific generators → that device's projects only
         for script, prefix in SCRIPT_DEVICE_PREFIXES:
-            if norm == script or norm.startswith(script):
+            if norm == script:
                 for proj in all_projects:
                     if proj == prefix.rstrip("/") or proj.startswith(prefix):
                         selected.add(proj)
                 matched_any = True
                 break
         if matched_any:
+            continue
+
+        if norm.startswith("scripts/"):
+            return list(all_projects)
+
+        path = Path(norm)
+        if (
+            norm.startswith(PICO_FIRMWARE)
+            and (path.suffix in FIRMWARE_SUFFIXES or path.name == "CMakeLists.txt")
+        ):
+            continue
+        if path.suffix == ".md" and "/fab/" not in norm and not norm.startswith("tools/"):
+            continue
+        if norm.startswith(("networking/", "storage/backend/")) and path.suffix in {".py", ".json"}:
             continue
 
         for proj in all_projects:
@@ -173,8 +182,8 @@ def map_files_to_projects(files: list[str], all_projects: list[str]) -> list[str
             if parent not in ("", ".") and (norm == parent or norm.startswith(parent + "/")):
                 selected.add(proj)
                 matched_any = True
-        if not matched_any and norm.startswith("scripts/"):
-            # Unknown scripts/ change — conservative full matrix
+        if not matched_any:
+            # A path with no recognized owner may be a dependency or a removed project.
             return list(all_projects)
     return sorted(selected)
 
@@ -201,7 +210,13 @@ def main(argv: list[str] | None = None) -> int:
     elif args.changed_files is not None:
         selected = map_files_to_projects(args.changed_files, projects)
     elif args.base and args.head:
-        selected = map_files_to_projects(changed_files_from_git(args.base, args.head), projects)
+        try:
+            changed = changed_files_from_git(args.base, args.head)
+        except (OSError, subprocess.CalledProcessError) as error:
+            print(f"Could not determine PR changes. Checking all projects: {error}", file=sys.stderr)
+            selected = projects
+        else:
+            selected = map_files_to_projects(changed, projects)
     else:
         # Default: all (safe for local runs)
         selected = projects
