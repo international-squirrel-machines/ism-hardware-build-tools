@@ -154,9 +154,13 @@ def map_files_to_projects(files: list[str], all_projects: list[str]) -> list[str
         # Device-specific generators → that device's projects only
         for script, prefix in SCRIPT_DEVICE_PREFIXES:
             if norm == script:
-                for proj in all_projects:
-                    if proj == prefix.rstrip("/") or proj.startswith(prefix):
-                        selected.add(proj)
+                targets = {
+                    proj for proj in all_projects
+                    if proj == prefix.rstrip("/") or proj.startswith(prefix)
+                }
+                if not targets:
+                    return list(all_projects)
+                selected.update(targets)
                 matched_any = True
                 break
         if matched_any:
@@ -166,18 +170,24 @@ def map_files_to_projects(files: list[str], all_projects: list[str]) -> list[str
             return list(all_projects)
 
         path = Path(norm)
+        is_fab = "fab" in path.parts[:-1]
         if (
-            norm.startswith(PICO_FIRMWARE)
+            not is_fab
+            and norm.startswith(PICO_FIRMWARE)
             and (path.suffix in FIRMWARE_SUFFIXES or path.name == "CMakeLists.txt")
         ):
             continue
-        if path.suffix == ".md" and "/fab/" not in norm and (
+        if path.suffix == ".md" and not is_fab and (
             norm == "README.md"
             or norm.startswith(("docs/", "networking/", "storage/backend/"))
             or (path.name == "README.md" and path.parent in device_dirs)
         ):
             continue
-        if norm.startswith(("networking/", "storage/backend/")) and path.suffix in {".py", ".json"}:
+        if (
+            not is_fab
+            and norm.startswith(("networking/", "storage/backend/"))
+            and path.suffix in {".py", ".json"}
+        ):
             continue
 
         for proj in all_projects:

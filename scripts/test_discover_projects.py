@@ -30,6 +30,18 @@ class ProjectSelectionTests(unittest.TestCase):
         self.assertEqual(map_files_to_projects(["printer/firmware/src/main.c"], PROJECTS),
                          ["printer/kicad"])
 
+    def test_recognized_generator_without_a_discovered_target_checks_all(self):
+        self.assertEqual(map_files_to_projects(["scripts/build_monitor.py"], PROJECTS), PROJECTS)
+
+    def test_fab_manifests_in_host_roots_keep_device_coverage(self):
+        for root in ("networking/switches", "storage/backend"):
+            with self.subTest(root=root):
+                project = f"{root}/kicad"
+                projects = PROJECTS + [project]
+                manifest = f"{root}/fab/manifest.json"
+                self.assertEqual(map_files_to_projects([manifest], projects), [project])
+                self.assertEqual(map_files_to_projects([manifest], PROJECTS), PROJECTS)
+
     def test_shared_or_unknown_paths_select_every_project(self):
         for path in ("common/symbols.lib", "tools/cad_verify.py", ".github/workflows/example.yml",
                      "scripts/new-generator.py", "unmapped/model.step", "unmapped/README.md"):
