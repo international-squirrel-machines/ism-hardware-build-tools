@@ -18,7 +18,7 @@ jobs:
           persist-credentials: false
       - name: Script syntax and selector tests
         run: |
-          python3 -m compileall -q scripts
-          bash -n scripts/ci_check_project.sh
-          python3 -B -m unittest discover -v -s scripts -p test_discover_projects.py
-          python3 -B -m unittest discover -v -s scripts -p test_kicad_output_comparison.py
+          python3 -m compileall -q .
+          bash -n ci_check_project.sh
+          python3 -B -m unittest discover -v -s . -p test_discover_projects.py
+          python3 -B -m unittest discover -v -s . -p test_kicad_output_comparison.py
