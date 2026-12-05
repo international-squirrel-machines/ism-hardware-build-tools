@@ -20,5 +20,6 @@ jobs:
         run: |
           python3 -m compileall -q .
           bash -n ci_check_project.sh
+          bash -n ci_kicad_container.sh
           python3 -B -m unittest discover -v -s . -p test_discover_projects.py
           python3 -B -m unittest discover -v -s . -p test_kicad_output_comparison.py

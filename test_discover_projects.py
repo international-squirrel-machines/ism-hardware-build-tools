@@ -6,7 +6,9 @@ import subprocess
 import unittest
 from unittest.mock import patch
 
-from discover_projects import changed_files_from_git, main, map_files_to_projects
+from discover_projects import (
+    PICO_WORKFLOW, changed_files_from_git, is_pico_target_addition, main, map_files_to_projects,
+)
 
 
 PROJECTS = ["mouse/kicad", "mouse/shell", "printer/kicad", "storage/thumbdrives/kicad"]
@@ -47,6 +49,48 @@ class ProjectSelectionTests(unittest.TestCase):
                      "scripts/new-generator.py", "unmapped/model.step", "unmapped/README.md"):
             with self.subTest(path=path):
                 self.assertEqual(map_files_to_projects(["README.md", path], PROJECTS), PROJECTS)
+
+    def test_verified_consumer_workflow_only_uses_no_device_matrix(self):
+        self.assertEqual(map_files_to_projects([PICO_WORKFLOW], PROJECTS,
+                                              pico_target_addition=True), [])
+        self.assertEqual(map_files_to_projects([PICO_WORKFLOW], PROJECTS), PROJECTS)
+
+    def test_consumer_workflow_mixed_changes_keep_full_matrix(self):
+        for path in ("mouse/kicad/board.kicad_pcb", "common/kicad/parts.kicad_sym",
+                     "unknown.bin", ".github/workflows/device-projects.yml"):
+            with self.subTest(path=path):
+                self.assertEqual(map_files_to_projects([PICO_WORKFLOW, path], PROJECTS,
+                                                       pico_target_addition=True), PROJECTS)
+
+    def test_only_additive_paired_firmware_rows_are_verified(self):
+        before = (
+            "      - 'mouse/firmware/**'\n"
+            "      - '.github/workflows/consumer-rp2040.yml'\n"
+            "          - source: mouse/firmware\n"
+            "            target: ism_mouse\n"
+            "    steps:\n"
+            "      - run: build\n"
+        )
+        after = before.replace(
+            "      - '.github/workflows", "      - 'network-card/firmware/**'\n      - '.github/workflows"
+        ).replace("    steps:", "          - source: network-card/firmware\n"
+                                "            target: ism_network_card\n    steps:")
+        self.assertTrue(is_pico_target_addition(before, after))
+        self.assertFalse(is_pico_target_addition(before, after.replace("run: build", "run: skip")))
+        self.assertFalse(is_pico_target_addition(before, after.replace("ism_network_card", "ism_mouse")))
+        self.assertFalse(is_pico_target_addition(before, after.replace("network-card/firmware/**", "other/**")))
+        self.assertFalse(is_pico_target_addition(before, ""))
+
+    def test_unreadable_consumer_workflow_keeps_full_matrix(self):
+        with (
+            patch("discover_projects.find_projects", return_value=PROJECTS),
+            patch("discover_projects.changed_files_from_git", return_value=[PICO_WORKFLOW]),
+            patch("discover_projects.read_pico_workflow", side_effect=ValueError("missing")),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(main(["--base", "base", "--head", "head"]), 0)
+        self.assertIn("printer/kicad", output.getvalue())
 
     def test_wide_diff_keeps_cad_when_pico_filter_might_miss_firmware(self):
         files = [f"docs/page-{index}.md" for index in range(300)]

@@ -13,8 +13,10 @@ Usage:
 from __future__ import annotations
 
 import argparse
+from difflib import SequenceMatcher
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -124,8 +126,64 @@ PICO_FIRMWARE = ("mouse/firmware/", "storage/thumbdrives/firmware/")
 FIRMWARE_SUFFIXES = {".c", ".h", ".cpp", ".hpp"}
 
 
-def map_files_to_projects(files: list[str], all_projects: list[str]) -> list[str]:
-    if not files:
+PICO_WORKFLOW = ".github/workflows/consumer-rp2040.yml"
+PICO_WORKFLOW_PATH = f"      - '{PICO_WORKFLOW}'"
+PICO_BUILD_STEPS = "    steps:"
+
+
+def is_pico_target_addition(before: str, after: str) -> bool:
+    """Permit only new, paired firmware triggers and rows in the existing workflow."""
+    old, new = before.split("\n"), after.split("\n")
+    if old.count(PICO_WORKFLOW_PATH) != 1 or old.count(PICO_BUILD_STEPS) != 1:
+        return False
+
+    inserted = {}
+    for kind, start, _, first, last in SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if kind == "equal":
+            continue
+        if kind != "insert" or start >= len(old) or old[start] in inserted:
+            return False
+        if old[start] not in (PICO_WORKFLOW_PATH, PICO_BUILD_STEPS):
+            return False
+        inserted[old[start]] = new[first:last]
+    if set(inserted) != {PICO_WORKFLOW_PATH, PICO_BUILD_STEPS}:
+        return False
+
+    paths = inserted[PICO_WORKFLOW_PATH]
+    rows = inserted[PICO_BUILD_STEPS]
+    if len(rows) != len(paths) * 2:
+        return False
+    roots, targets = set(), set()
+    for i, trigger in enumerate(paths):
+        source = re.fullmatch(r"          - source: ((?:[a-z0-9][a-z0-9-]*/)+firmware)", rows[2 * i])
+        target = re.fullmatch(r"            target: ([a-z][a-z0-9_]*)", rows[2 * i + 1])
+        if not source or not target:
+            return False
+        root, name = source[1], target[1]
+        if trigger != f"      - '{root}/**'" or root in roots or name in targets:
+            return False
+        if trigger in old or rows[2 * i] in old or rows[2 * i + 1] in old:
+            return False
+        roots.add(root)
+        targets.add(name)
+    return True
+
+
+def read_pico_workflow(ref: str) -> str:
+    def git(*args: str) -> str:
+        return subprocess.run(["git", *args], cwd=REPO_ROOT, check=True,
+                              capture_output=True, encoding="utf-8").stdout
+
+    entry = git("ls-tree", ref, "--", PICO_WORKFLOW)
+    if not entry.startswith(("100644 blob ", "100755 blob ")):
+        raise ValueError("Pico workflow is missing or not a regular file")
+    return git("show", f"{ref}:{PICO_WORKFLOW}")
+
+
+def map_files_to_projects(
+    files: list[str], all_projects: list[str], *, pico_target_addition: bool = False
+) -> list[str]:
+    if not files or (pico_target_addition and set(files) == {PICO_WORKFLOW}):
         return []
     # GitHub evaluates at most 300 files for the firmware workflow's path
     # filter. Beyond that window, retain device coverage for every project.
@@ -235,7 +293,19 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Could not determine PR changes. Checking all projects: {error}", file=sys.stderr)
             selected = projects
         else:
-            selected = map_files_to_projects(changed, projects)
+            pico_target_addition = False
+            if set(changed) == {PICO_WORKFLOW}:
+                try:
+                    pico_target_addition = is_pico_target_addition(
+                        read_pico_workflow(args.base), read_pico_workflow(args.head)
+                    )
+                except (OSError, subprocess.CalledProcessError, ValueError) as error:
+                    print(f"Could not verify Pico workflow edit: {error}", file=sys.stderr)
+                if pico_target_addition:
+                    print("Verified additive Pico target registration; device CAD is unaffected.",
+                          file=sys.stderr)
+            selected = map_files_to_projects(changed, projects,
+                                             pico_target_addition=pico_target_addition)
     else:
         # Default: all (safe for local runs)
         selected = projects

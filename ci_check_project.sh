@@ -144,7 +144,10 @@ if (( ${#pro_files[@]} > 0 )); then
         normalize_gerbers() {
           local dir="$1"
           while IFS= read -r -d '' f; do
+            # The official image and Ubuntu 24.04 PPA identify KiCad 8.0.9 differently.
+            # Normalize the PPA package suffix only in generator provenance fields.
             sed -E \
+              -e '/^(%TF\.GenerationSoftware,|G04 Created by KiCad |; DRILL file |; Created by KiCad |; #@! TF\.GenerationSoftware,|[[:space:]]*"Version":)/s/8\.0\.9-8\.0\.9-0~ubuntu24\.04\.[0-9]+/8.0.9/g' \
               -e 's/%TF\.CreationDate,[^%]+\*%/%TF.CreationDate,NORMALIZED*%/g' \
               -e 's/(G04 Created by KiCad \(PCBNEW [^)]+\) date ).*/\1NORMALIZED*/' \
               -e 's/"CreationDate": "[^"]+"/"CreationDate": "NORMALIZED"/g' \
