@@ -21,7 +21,7 @@ from ism_hw.pcb_builder import PcbBuilder, mm
 from ism_hw.sch_builder import SchSymbol, Schematic
 from ism_hw.util import REPO_ROOT, write_text
 
-OUT = REPO_ROOT / "keyboard" / "60-percent"
+OUT = REPO_ROOT / "60-percent"
 KICAD = OUT / "kicad"
 FAB = OUT / "fab"
 ISM_PRETTY = REPO_ROOT / "common" / "kicad" / "ISM.pretty"
